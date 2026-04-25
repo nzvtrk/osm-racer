@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OSM RACER</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; }
+  #canvas { display: block; }
+  #ui {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
+  }
+  #hud {
+    position: absolute; bottom: 32px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 40px; align-items: flex-end;
+  }
+  .hud-block {
+    text-align: center;
+    background: rgba(0,0,0,0.6);
+    border: 1px solid rgba(255,200,0,0.3);
+    padding: 10px 20px;
+    backdrop-filter: blur(4px);
+  }
+  .hud-label { font-size: 10px; color: rgba(255,200,0,0.6); letter-spacing: 3px; text-transform: uppercase; }
+  .hud-value { font-size: 28px; color: #ffc800; letter-spacing: 2px; font-weight: bold; }
+  #speedbar {
+    position: absolute; bottom: 32px; right: 32px;
+    width: 8px; height: 120px;
+    border: 1px solid rgba(255,200,0,0.3);
+    background: rgba(0,0,0,0.6);
+  }
+  #speedfill {
+    position: absolute; bottom: 0; width: 100%;
+    background: linear-gradient(to top, #ffc800, #ff4400);
+    transition: height 0.1s;
+  }
+  #loading {
+    position: fixed; inset: 0; background: #000;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 100; gap: 20px;
+  }
+  #loading h1 {
+    font-size: 48px; color: #ffc800;
+    letter-spacing: 12px; text-transform: uppercase;
+  }
+  #loading p { color: rgba(255,200,0,0.5); letter-spacing: 3px; font-size: 12px; }
+  #loadbar-wrap { width: 300px; height: 2px; background: rgba(255,200,0,0.2); }
+  #loadbar { height: 100%; background: #ffc800; width: 0%; transition: width 0.3s; }
+  #controls {
+    position: absolute; top: 20px; left: 20px;
+    color: rgba(255,200,0,0.4); font-size: 11px; letter-spacing: 1px; line-height: 1.8;
+  }
+  #minimap {
+    position: absolute; top: 20px; right: 20px;
+    width: 160px; height: 160px;
+    background: rgba(0,0,0,0.7);
+    border: 1px solid rgba(255,200,0,0.3);
+  }
+  #minimap canvas { width: 100%; height: 100%; }
+  #location-input {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; pointer-events: all;
+  }
+  #location-input input {
+    background: rgba(0,0,0,0.8); border: 1px solid rgba(255,200,0,0.4);
+    color: #ffc800; padding: 6px 12px; font-family: 'Courier New', monospace;
+    font-size: 12px; letter-spacing: 1px; outline: none; width: 220px;
+  }
+  #location-input button {
+    background: rgba(255,200,0,0.15); border: 1px solid rgba(255,200,0,0.4);
+    color: #ffc800; padding: 6px 14px; font-family: 'Courier New', monospace;
+    font-size: 11px; letter-spacing: 2px; cursor: pointer;
+    pointer-events: all; transition: background 0.2s;
+  }
+  #location-input button:hover { background: rgba(255,200,0,0.3); }
+  #error-msg {
+    position: absolute; top: 70px; left: 50%; transform: translateX(-50%);
+    color: #ff4444; font-size: 11px; letter-spacing: 1px; display: none;
+  }
+  #street-name {
+    position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,200,0,0.85); font-size: 13px; letter-spacing: 3px;
+    text-transform: uppercase; background: rgba(0,0,0,0.55);
+    padding: 5px 16px; border: 1px solid rgba(255,200,0,0.2);
+    backdrop-filter: blur(4px); white-space: nowrap;
+    transition: opacity 0.4s;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="loading">
+  <h1>OSM RACER</h1>
+  <p id="load-status">INITIALIZING...</p>
+  <div id="loadbar-wrap"><div id="loadbar"></div></div>
+</div>
+
+<div id="ui">
+  <div id="controls">
+    W/↑ — GAS<br>
+    S/↓ — BRAKE<br>
+    A/← — LEFT<br>
+    D/→ — RIGHT<br>
+    R — RESET
+  </div>
+  <div id="location-input">
+    <input id="loc-input" type="text" placeholder="City, Street..." value="Republic Square, Yerevan" />
+    <button id="loc-btn">LOAD</button>
+  </div>
+  <div id="error-msg" id="err"></div>
+  <div id="minimap"><canvas id="minimap-canvas" width="160" height="160"></canvas></div>
+  <div id="hud">
+    <div class="hud-block">
+      <div class="hud-label">Speed</div>
+      <div class="hud-value" id="hud-speed">0</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-label">KM/H</div>
+      <div class="hud-value" style="font-size:14px;padding-top:8px;">▣</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-label">Gear</div>
+      <div class="hud-value" id="hud-gear">1</div>
+    </div>
+  </div>
+  <div id="street-name"></div>
+  <div id="speedbar"><div id="speedfill"></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/state.js"></script>
+<script src="js/car.js"></script>
+<script src="js/osm.js"></script>
+<script src="js/world.js"></script>
+<script src="js/minimap.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
